@@ -32,6 +32,7 @@ from ._file_io import run_file_io
 from ._http import HttpClient, SessionLike
 from ._ratelimit import AsyncTokenBucket
 from ._s3 import _signed_request_helper
+from ._schema import SchemaDriftMode, check_columns, validate_schema_drift_mode
 from .catalog import ALL_DATASETS, CatalogEntry, DatasetKind, get_dataset
 from .exceptions import McstParseError, McstRequestError
 
@@ -50,7 +51,6 @@ _DATA_GO_BUTTON_RE = re.compile(
     r"\s*['\"]([^'\"]*)['\"]\s*,\s*['\"]([^'\"]*)['\"]\s*,"
     r"\s*['\"]([^'\"]*)['\"]\s*,\s*['\"]([^'\"]*)['\"]\s*\)"
 )
-_GOLF_CSV_COLUMNS = frozenset({"지역", "이름", "사업자", "소재지", "면적(제곱미터)", "홀", "구분"})
 
 
 def _portal_text(value: Any) -> str:
@@ -103,7 +103,10 @@ class FileDataClient:
         session: SessionLike | None = None,
         max_rps: float = 5.0,
         rate_limiter: AsyncTokenBucket | None = None,
+        schema_drift: SchemaDriftMode = "raise",
     ) -> None:
+        # CSV 열 이름이 바뀌면 기본은 McstSchemaDriftError로 실패한다. "warn"은 경고 로그만 남긴다.
+        self.schema_drift: SchemaDriftMode = validate_schema_drift_mode(schema_drift)
         self.rate_limiter = rate_limiter if rate_limiter is not None else AsyncTokenBucket(max_rps)
         self._http = HttpClient(
             timeout=timeout,
@@ -377,7 +380,9 @@ class FileDataClient:
         if entry.kind == DatasetKind.LINK:
             raise McstRequestError(f"{entry.slug} is a link entry, not a direct CSV")
         raw = await self.download(entry)
-        return await run_file_io(_parse_csv_rows, raw, entry.slug, encoding)
+        return await run_file_io(
+            _parse_csv_rows, raw, entry.slug, encoding, getattr(self, "schema_drift", "raise")
+        )
 
     async def iter_csv(
         self,
@@ -390,7 +395,12 @@ class FileDataClient:
             yield row
 
 
-def _parse_csv_rows(raw: bytes, slug: str, encoding: str | None) -> list[dict[str, str]]:
+def _parse_csv_rows(
+    raw: bytes,
+    slug: str,
+    encoding: str | None,
+    schema_drift: SchemaDriftMode = "raise",
+) -> list[dict[str, str]]:
     raw = _extract_csv_bytes(raw, slug)
     text = _decode_csv_bytes(raw, encoding).removeprefix("\ufeff")
     if text.lstrip().lstrip("\ufeff").lstrip().lower().startswith(("<!doctype html", "<html")):
@@ -400,10 +410,12 @@ def _parse_csv_rows(raw: bytes, slug: str, encoding: str | None) -> list[dict[st
             result_code="CSV_INVALID_CONTENT",
         )
     reader = csv.DictReader(io.StringIO(text, newline=""))
-    if slug == "golf_courses_status" and not _GOLF_CSV_COLUMNS <= set(reader.fieldnames or []):
-        raise McstParseError(
-            f"{slug}: 골프장 CSV의 필수 열이 없습니다.",
-            failure_kind="parse",
+    # CSV에서는 헤더가 곧 모든 행의 키 집합이다. 행이 없어도 헤더로 형식 변경을 판정한다.
+    if reader.fieldnames:
+        check_columns(
+            slug,
+            reader.fieldnames,
+            mode=schema_drift,
             result_code="CSV_SCHEMA_MISMATCH",
         )
     return [dict(row) for row in reader]

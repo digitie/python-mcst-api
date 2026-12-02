@@ -109,6 +109,23 @@ ZIP은 가장 얕은 경로의 CSV 후보가 하나일 때만 선택한다. 같�
 7열을 추가로 검증해 데이터사전 오선택을 막고 추가 행정코드 열은 보존한다.
 HTML 응답을 빈 CSV 성공으로 처리하지 않는다.
 
+### 원천 형식 변경 감지
+
+파일데이터는 재등록 때 열 이름이 통째로 바뀌곤 한다(예: 아동서점 2026-08-15 재등록).
+행을 `dict`로만 돌려주면 소비자의 `row.get("옛 열")`이 오류 없이 `None`이 되어 모든 행이
+조용히 버려진다. 그래서 `mcst._schema.SOURCE_FIELDS`에 데이터셋별 "필드 → 원천 열 이름
+alias" 표를 두고, CSV 헤더(`FileDataClient.read_csv`/`iter_csv`)와 ODCloud 한 페이지의
+모든 행 키(`DataGoFileApiClient.request`)에서 어떤 필드의 alias가 **하나도 없으면**
+`McstSchemaDriftError`(`McstParseError` 하위, `failure_kind="parse"`)를 낸다. CSV 경로의
+`result_code`는 기존 골프장 검증과 같은 `CSV_SCHEMA_MISMATCH`다. 오류에는 사라진 필드와
+alias, 처음 보는 열 이름(최대 10개)만 담고 값은 담지 않는다. 값이 빈 칸이거나 일부 행에만
+키가 없는 것은 정상이다. 새 열이 추가된 것만으로는 실패하지 않는다.
+
+표는 2026-12-02 실측 헤더 기준이며 `tests/fixtures/source_columns_20261202.json`에 열
+이름만 보관해 회귀 시험한다. 표에 없는 데이터셋은 검사하지 않는다. 꼭 필요하면
+`FileDataClient(schema_drift="warn")`·`DataGoFileApiClient(schema_drift="warn")`·
+`McstClient(schema_drift="warn")`로 경고 로그만 남기게 할 수 있다(기본 `"raise"`).
+
 ## 비동기 API 및 TPS 설정
 
 `McstClient`, `CultureOpenApiClient`, `DataGoFileApiClient`, `FileDataClient`는

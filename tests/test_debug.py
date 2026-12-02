@@ -86,7 +86,9 @@ async def test_culture_debug_request_redacts_key_and_saves_fixture(tmp_path):
 
 async def test_data_go_debug_request_uses_fixture_function_name():
     response = FakeResponse(
-        '{"page":1,"perPage":1,"totalCount":1,"data":[{"도서관명":"시립 도서관"}]}',
+        '{"page":1,"perPage":1,"totalCount":1,'
+        '"data":[{"도서관명":"시립 도서관",'
+        '"도서관코드":"111001","행정구역":"서울","시군구":"종로구"}]}',
         headers={"Content-Type": "application/json"},
     )
     client = DataGoFileApiClient("secret-key", session=FakeSession(response))
@@ -96,4 +98,6 @@ async def test_data_go_debug_request_uses_fixture_function_name():
     assert debug_run.error is None
     assert debug_run.function == "data_go.public_libraries"
     assert debug_run.request["query"]["serviceKey"] == REDACTED
-    assert debug_run.processed["items"] == [{"도서관명": "시립 도서관"}]
+    assert debug_run.processed["items"] == [
+        {"도서관명": "시립 도서관", "도서관코드": "111001", "행정구역": "서울", "시군구": "종로구"}
+    ]

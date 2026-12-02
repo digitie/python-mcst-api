@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 원천 형식 변경 감지 (2026-12-02)
+
+- 데이터셋별 "필드 → 원천 열 이름 alias" 표(`SOURCE_FIELDS`, 실측 헤더 기준)를 두고
+  CSV 헤더와 ODCloud 페이지 키에서 필드가 통째로 사라지면 `McstSchemaDriftError`
+  (`McstParseError` 하위)로 실패한다. 값이 빈 것·일부 행만 빠진 것·새 열 추가는 실패가 아니다.
+- 골프장 7열 검증을 이 표로 옮겼다(`result_code="CSV_SCHEMA_MISMATCH"` 유지).
+- `FileDataClient`/`DataGoFileApiClient`/`McstClient`에 `schema_drift="raise"|"warn"` 인자를
+  추가했다. 기본은 `"raise"`.
+
 ### 파일 승인·ZIP 골프장 자료 복구 (2026-11-04)
 
 - 현재 data.go.kr 파일 버튼의 metadata POST와 다운로드 직전 승인 확인을 지원한다.

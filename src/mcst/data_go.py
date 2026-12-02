@@ -16,6 +16,7 @@ from typing import Any
 from ._http import OdcloudHttp, SessionLike
 from ._ratelimit import AsyncTokenBucket
 from ._redact import credential_values, redact_debug, redact_exception
+from ._schema import SchemaDriftMode, check_rows, validate_schema_drift_mode
 from .catalog import ALL_DATASETS, CatalogEntry, DatasetKind, get_dataset
 from .debug import DebugRun, error_to_dict, processed_page
 from .exceptions import McstAuthError, McstError, McstRequestError
@@ -37,7 +38,10 @@ class DataGoFileApiClient:
         session: SessionLike | None = None,
         max_rps: float = 5.0,
         rate_limiter: AsyncTokenBucket | None = None,
+        schema_drift: SchemaDriftMode = "raise",
     ) -> None:
+        # 응답 열 이름이 바뀌면 기본은 McstSchemaDriftError로 실패한다. "warn"은 경고 로그만 남긴다.
+        self.schema_drift: SchemaDriftMode = validate_schema_drift_mode(schema_drift)
         self.service_key = _clean_service_key(service_key) or _first_env(DEFAULT_ENV_NAMES)
         self.service_keys = _clean_service_keys(service_keys)
         self.rate_limiter = rate_limiter if rate_limiter is not None else AsyncTokenBucket(max_rps)
@@ -113,6 +117,13 @@ class DataGoFileApiClient:
                 params=params,
                 service_key=service_key,
             )
+            endpoint = f"{entry.public_data_pk}/{entry.public_data_detail_pk}"
+            check_rows(
+                entry.slug,
+                payload.items,
+                endpoint=endpoint,
+                mode=getattr(self, "schema_drift", "raise"),
+            )
             return Page(
                 items=payload.items,
                 page_no=payload.page_no,
@@ -161,6 +172,12 @@ class DataGoFileApiClient:
                 per_page=per_page,
                 params=params,
                 service_key=service_key,
+            )
+            check_rows(
+                entry.slug,
+                payload.items,
+                endpoint=f"{entry.public_data_pk}/{entry.public_data_detail_pk}",
+                mode=getattr(self, "schema_drift", "raise"),
             )
             page: Page[RawRecord] = Page(
                 items=payload.items,
