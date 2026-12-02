@@ -56,6 +56,8 @@ class CultureOpenApiClient:
     ) -> None:
         # KCISA 표는 라이브 응답이 없어 미검증이다 — 필드가 사라져도 경고와 logger 기록만 한다.
         self.schema_drift: SchemaDriftMode = validate_schema_drift_mode(schema_drift)
+        # 미검증 KCISA 경고는 클라이언트 수명 동안 (데이터셋, 사라진 필드)마다 한 번만 남긴다.
+        self._reported_drift: set[str] = set()
         self.service_key = _clean_service_key(service_key) or _first_env(DEFAULT_ENV_NAMES)
         self.service_keys = _clean_service_keys(service_keys)
         self.rate_limiter = rate_limiter if rate_limiter is not None else AsyncTokenBucket(max_rps)
@@ -142,6 +144,7 @@ class CultureOpenApiClient:
                 endpoint=entry.endpoint_url,
                 mode=getattr(self, "schema_drift", "raise"),
                 surface="kcisa",
+                reported=getattr(self, "_reported_drift", None),
             )
             return Page(
                 items=tuple(CultureRecord.from_row(row) for row in payload.items),

@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   미검증이라 필드가 사라져도 `McstSchemaDriftWarning` 경고만 낸다(메시지 `[미검증]`,
   `unverified_fields`, `retryable=False`). 승격 절차는 `src/mcst/_schema.py` 머리말.
 - 모든 형식 변경을 logger `mcst`에 매번 WARNING으로 남긴다(열 이름만).
+- 표가 있는 데이터셋의 빈 본문·공백뿐인 본문을 빈 성공으로 넘기지 않고 `CSV_SCHEMA_MISMATCH`로 실패한다
+  (골프장의 예전 동작을 모든 표 데이터셋으로).
+- 선언한 필드가 하나도 없으면(헤더 없는 파일일 수 있음) 처음 보는 열의 이름 대신 개수만 싣는다
+  (`unknown_key_count`) — 첫 행 값이 오류·로그로 새지 않게 한다.
+- KCISA OpenAPI 미검증 경고는 클라이언트 하나당 (데이터셋, 사라진 필드)마다 한 번만 남긴다.
+- `parse_coordinates`가 전각 콜론·`+` 부호·한쪽만 축 표시·뒤바뀐 축 표시를 Map과 같게 받는다.
 - `CultureRecord`가 KCISA `COORDINATES` 열(실측 4형식)을 경도·위도로 읽는다. 지금까지는 좌표 alias에
   `COORDINATES`가 없어 늘 `None`이었다. 이름·주소·분류 alias에 `PLACENAME`·`FCLTY_*`·`CATEGORY1` 등 실측 열을 더했다.
 

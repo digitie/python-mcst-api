@@ -50,14 +50,25 @@ def first_value(row: Mapping[str, Any], *names: str) -> Any:
 
 
 _COORD_TOKEN_RE = re.compile(
-    r"^(?:(?P<label>위도|경도)\s*:\s*|(?P<axis>[NSEW]))?(?P<value>-?\d+(?:\.\d+)?)$",
+    r"^(?:(?P<label>위도|경도)\s*[:：]\s*|(?P<axis>[NSEW])\s*)?(?P<value>[+-]?\d+(?:\.\d+)?)$",
     re.IGNORECASE,
 )
+_KOREAN_AXIS_SPACING_RE = re.compile(r"(위도|경도)\s*[:：]\s*")
 _KOREAN_AXIS = {"위도": "N", "경도": "E"}
 
 
 def _in_korea(lon: float, lat: float) -> bool:
     return 124.0 <= lon <= 132.0 and 33.0 <= lat <= 43.0
+
+
+def _validated(lon: float, lat: float) -> tuple[float, float] | None:
+    """한국 범위 검증. 경도·위도가 뒤바뀐 것이면 바로잡고, 둘 다 아니면 ``None``."""
+
+    if _in_korea(lon, lat):
+        return (lon, lat)
+    if _in_korea(lat, lon):
+        return (lat, lon)
+    return None
 
 
 def parse_coordinates(text: Any) -> tuple[float, float] | None:
@@ -69,15 +80,17 @@ def parse_coordinates(text: Any) -> tuple[float, float] | None:
     - ``"35.86561079 , 128.6083915"``·``"37.54497283 126.9676467"`` — 평문 위도·경도 순(서점).
     - ``"위도:37.39860599, 경도:126.6432039"`` — 한글 축 라벨(아동서점 재등록본).
 
-    축 표시가 없으면 위도·경도 순으로 읽되, 한국 범위를 벗어나고 뒤집으면 맞을 때만 뒤집습니다.
-    형식이 다르거나 한국 범위(경도 124~132, 위도 33~43) 밖이면 ``None``입니다.
+    Map ``parse_kcisa_coordinates``와 같은 변형도 받습니다: 전각 콜론(``위도：``), ``+`` 부호,
+    한쪽만 축 표시. 축 표시가 있든 없든 결과는 한국 범위(경도 124~132, 위도 33~43)로 검증하고,
+    경도·위도가 뒤바뀐 것(``N126.9, E37.5`` 같은 잘못된 축 표시 포함)은 범위로 감지해
+    바로잡습니다. 형식이 다르거나 어느 쪽으로도 범위 밖이면 ``None``입니다.
     """
 
     raw = strip_or_none(text)
     if raw is None:
         return None
-    tokens = [token for token in re.split(r"[,\s]+", re.sub(r"(위도|경도)\s*:\s*", r"\1:", raw))]
-    tokens = [token for token in tokens if token]
+    normalized = _KOREAN_AXIS_SPACING_RE.sub(r"\1:", raw)
+    tokens = [token for token in re.split(r"[,\s]+", normalized) if token]
     if len(tokens) != 2:
         return None
     parsed: list[tuple[str | None, float]] = []
@@ -86,7 +99,8 @@ def parse_coordinates(text: Any) -> tuple[float, float] | None:
         if match is None:
             return None
         label = match.group("label")
-        axis = _KOREAN_AXIS[label] if label else (match.group("axis") or "").upper() or None
+        raw_axis = match.group("axis")
+        axis = _KOREAN_AXIS[label] if label else (raw_axis.upper() if raw_axis else None)
         value = float(match.group("value"))
         if axis == "S":
             axis, value = "N", -value
@@ -94,15 +108,10 @@ def parse_coordinates(text: Any) -> tuple[float, float] | None:
             axis, value = "E", -value
         parsed.append((axis, value))
     axes = [axis for axis, _ in parsed]
-    if all(axis is not None for axis in axes):
+    if axes[0] is not None and axes[1] is not None:
         if set(axes) != {"N", "E"}:
             return None
         by_axis = dict(parsed)
-        lon, lat = by_axis["E"], by_axis["N"]
-    elif any(axis is not None for axis in axes):
-        return None
-    else:
-        lat, lon = parsed[0][1], parsed[1][1]
-        if not _in_korea(lon, lat) and _in_korea(lat, lon):
-            lon, lat = lat, lon
-    return (lon, lat) if _in_korea(lon, lat) else None
+        return _validated(by_axis["E"], by_axis["N"])
+    # 평문(축 표시 없음 또는 한쪽만) — 실측 순서는 위도, 경도.
+    return _validated(parsed[1][1], parsed[0][1])

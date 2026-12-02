@@ -133,9 +133,15 @@ alias, 처음 보는 열 이름(최대 10개)만 담고 값은 담지 않는다.
 `FileDataClient`·`DataGoFileApiClient`·`CultureOpenApiClient`·`McstClient`에 `schema_drift="warn"`을 주면
 검증 필드도 경고만 낸다.
 
+표가 있는 데이터셋인데 CSV 헤더가 없으면(빈 본문·공백뿐인 본문) `CSV_SCHEMA_MISMATCH`로 실패한다.
+선언한 필드가 하나도 없으면 헤더 없는 파일일 수 있으므로(첫 데이터 행이 열 이름 자리에 들어옴) 처음 보는
+열의 이름 대신 개수만 싣는다(`unknown_key_count`). KCISA OpenAPI의 미검증 경고는 클라이언트 하나당
+(데이터셋, 사라진 필드)마다 한 번만 남긴다.
+
 `CultureRecord`는 KCISA의 `COORDINATES` 한 열(실측 형식 `"N37.5, E126.9"`, `"37.5 , 126.9"`,
-`"37.5 126.9"`, `"위도:37.5, 경도:126.9"`)을 경도·위도로 읽는다(`mcst._convert.parse_coordinates`,
-한국 범위 밖이면 `None`).
+`"37.5 126.9"`, `"위도:37.5, 경도:126.9"`)을 경도·위도로 읽는다(`mcst._convert.parse_coordinates`).
+Map `parse_kcisa_coordinates`처럼 전각 콜론·`+` 부호·한쪽만 축 표시도 받고, 경도·위도가 뒤바뀐 것(잘못된
+축 표시 포함)은 한국 범위로 감지해 바로잡는다. 어느 쪽으로도 범위 밖이면 `None`.
 
 ## 비동기 API 및 TPS 설정
 

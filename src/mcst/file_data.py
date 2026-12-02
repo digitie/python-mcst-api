@@ -32,7 +32,12 @@ from ._file_io import run_file_io
 from ._http import HttpClient, SessionLike
 from ._ratelimit import AsyncTokenBucket
 from ._s3 import _signed_request_helper
-from ._schema import SchemaDriftMode, check_columns, validate_schema_drift_mode
+from ._schema import (
+    SchemaDriftMode,
+    check_columns,
+    require_header,
+    validate_schema_drift_mode,
+)
 from .catalog import ALL_DATASETS, CatalogEntry, DatasetKind, get_dataset
 from .exceptions import McstParseError, McstRequestError
 
@@ -410,6 +415,8 @@ def _parse_csv_rows(
             result_code="CSV_INVALID_CONTENT",
         )
     reader = csv.DictReader(io.StringIO(text, newline=""))
+    # 표가 있는 데이터셋은 헤더가 꼭 있어야 한다(빈 본문을 빈 성공으로 넘기지 않는다).
+    require_header(slug, reader.fieldnames)
     # CSV에서는 헤더가 곧 모든 행의 키 집합이다. 행이 없어도 헤더로 형식 변경을 판정한다.
     if reader.fieldnames:
         check_columns(

@@ -73,20 +73,33 @@ class McstSchemaDriftError(McstParseError):
         slug: str,
         missing_fields: Mapping[str, tuple[str, ...]],
         unknown_keys: tuple[str, ...] = (),
+        unknown_key_count: int | None = None,
         endpoint: str | None = None,
         result_code: str = "SCHEMA_DRIFT",
         row_count: int | None = None,
         unverified_fields: tuple[str, ...] = (),
+        detail: str | None = None,
     ) -> None:
         missing_text = ", ".join(
             f"{field}({'|'.join(aliases)})" + ("[미검증]" if field in unverified_fields else "")
             for field, aliases in missing_fields.items()
         )
-        unknown_text = ", ".join(unknown_keys) if unknown_keys else "없음"
+        if unknown_key_count is not None:
+            # 선언한 필드가 하나도 없으면 헤더 없는 파일일 수 있다 — 첫 데이터 행이 열 이름
+            # 자리에 들어오므로 이름(=값)을 싣지 않고 개수만 싣는다.
+            unknown_text = (
+                f"{unknown_key_count}개(모든 필드가 없어 이름 생략 — 헤더 없는 파일일 수 있음)"
+            )
+        else:
+            unknown_text = ", ".join(unknown_keys) if unknown_keys else "없음"
         scope = f"{row_count}개 행 모두에" if row_count is not None else "헤더에"
+        body = (
+            f"{detail}; 기대 필드: {missing_text}"
+            if detail is not None
+            else f"{scope} 없는 필드: {missing_text}; 처음 보는 열: {unknown_text}"
+        )
         super().__init__(
-            f"{slug}: 원천 형식 변경 감지 — {scope} 없는 필드: {missing_text}; "
-            f"처음 보는 열: {unknown_text}",
+            f"{slug}: 원천 형식 변경 감지 — {body}",
             result_code=result_code,
             endpoint=endpoint or slug,
             failure_kind="parse",
@@ -94,6 +107,9 @@ class McstSchemaDriftError(McstParseError):
         self.slug = slug
         self.missing_fields = dict(missing_fields)
         self.unknown_keys = tuple(unknown_keys)
+        self.unknown_key_count = (
+            unknown_key_count if unknown_key_count is not None else len(self.unknown_keys)
+        )
         self.row_count = row_count
         self.unverified_fields = tuple(unverified_fields)
 

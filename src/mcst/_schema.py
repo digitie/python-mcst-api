@@ -162,11 +162,15 @@ def check_columns(
     row_count: int | None = None,
     fields: Mapping[str, tuple[str, ...]] | None = None,
     verified: bool = True,
+    reported: set[str] | None = None,
 ) -> None:
     """응답의 열(키) 집합에서 선언한 필드가 통째로 사라졌는지 검사합니다.
 
     ``fields``를 주지 않으면 ``SOURCE_FIELDS[slug]``를 씁니다(없으면 검사하지 않습니다).
-    ``verified=False``면 표 전체가 미검증이라 경고만 냅니다.
+    ``verified=False``면 표 전체가 미검증이라 경고만 냅니다. ``reported``를 주면 같은
+    (slug, 사라진 필드) 조합의 미검증 경고는 그 집합의 수명(예: 클라이언트 하나) 동안 한 번만
+    logger·warnings에 남깁니다(페이지마다 되풀이하지 않게). 선언한 필드가 **하나도** 없으면
+    헤더 없는 파일일 수 있어 처음 보는 열의 이름(=첫 행 값일 수 있음) 대신 개수만 싣습니다.
     """
 
     table = fields if fields is not None else SOURCE_FIELDS.get(slug)
@@ -185,20 +189,28 @@ def check_columns(
     known = {alias for aliases in table.values() for alias in aliases}
     unknown = tuple(sorted(_clip(key) for key in present if key not in known))
     unverified = tuple(missing) if not verified else ()
+    all_missing = len(missing) == len(table)
     error = McstSchemaDriftError(
         slug=slug,
         missing_fields=missing,
-        unknown_keys=unknown[:_MAX_UNKNOWN_KEYS],
+        unknown_keys=() if all_missing else unknown[:_MAX_UNKNOWN_KEYS],
+        unknown_key_count=len(unknown) if all_missing else None,
         endpoint=endpoint,
         result_code=result_code,
         row_count=row_count,
         unverified_fields=unverified,
     )
+    only_unverified = len(unverified) == len(missing)
+    if reported is not None and only_unverified:
+        key = f"{slug}:{','.join(sorted(missing))}"
+        if key in reported:
+            return
+        reported.add(key)
     message = str(error)
     # 열 이름만 담긴 같은 메시지를 매번 남긴다(warnings 기본 필터는 반복을 한 번만 보인다).
     logger.warning("%s", message)
     # 미검증 필드만 사라졌으면 표가 틀렸을 수 있으므로 모드와 무관하게 경고만 낸다.
-    if mode == "warn" or len(unverified) == len(missing):
+    if mode == "warn" or only_unverified:
         warnings.warn(message, McstSchemaDriftWarning, stacklevel=3)
         return
     raise error
@@ -211,6 +223,7 @@ def check_rows(
     endpoint: str | None = None,
     mode: SchemaDriftMode = "raise",
     surface: Literal["odcloud", "kcisa"] = "odcloud",
+    reported: set[str] | None = None,
 ) -> None:
     """한 페이지의 모든 행을 합친 키 집합으로 :func:`check_columns`를 부릅니다.
 
@@ -235,6 +248,7 @@ def check_rows(
             row_count=count,
             fields=KCISA_RECORD_FIELDS,
             verified=slug in KCISA_VERIFIED,
+            reported=reported,
         )
         return
     check_columns(
@@ -244,7 +258,30 @@ def check_rows(
         mode=mode,
         row_count=count,
         verified=slug in ODCLOUD_VERIFIED,
+        reported=reported,
     )
+
+
+def require_header(slug: str, fieldnames: Iterable[str] | None) -> None:
+    """형식 표가 있는 데이터셋인데 헤더(열 이름)가 없으면 실패합니다.
+
+    빈 본문·공백뿐인 본문은 행이 0개라 열 검사가 건너뛰어지므로 따로 막습니다(골프장은
+    예전부터 이 경우 실패했습니다). 표가 없는 데이터셋은 검사하지 않습니다.
+    """
+
+    if slug not in SOURCE_FIELDS:
+        return
+    if any(str(name).strip().removeprefix("﻿") for name in fieldnames or ()):
+        return
+    error = McstSchemaDriftError(
+        slug=slug,
+        missing_fields=SOURCE_FIELDS[slug],
+        endpoint=slug,
+        result_code="CSV_SCHEMA_MISMATCH",
+        detail="CSV 헤더가 없습니다(빈 본문 또는 공백뿐인 본문)",
+    )
+    logger.warning("%s", error)
+    raise error
 
 
 def _clip(key: str) -> str:

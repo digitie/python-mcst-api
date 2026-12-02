@@ -46,9 +46,49 @@ def test_renamed_csv_columns_raise_drift_with_unknown_columns():
         "contact",
         "resource_id",
     }
-    assert error.unknown_keys == ("FCLTY_NM", "FCLTY_ROAD_NM_ADDR")
+    # 선언한 필드가 하나도 없으면 헤더 없는 파일일 수 있어 열 이름 대신 개수만 싣는다.
+    assert error.unknown_keys == ()
+    assert error.unknown_key_count == 2
+    assert "FCLTY_NM" not in str(error)
     # 값은 메시지에 싣지 않는다.
     assert "어린이책방" not in str(error)
+
+
+def test_partial_rename_lists_unknown_column_names():
+    raw = "TITLE,LOCAL_ID,COORDINATES,CONTACT_POINT,ADDR_FULL\n책방,ID1,,,서울\n".encode()
+
+    with pytest.raises(McstSchemaDriftError) as captured:
+        _parse_csv_rows(raw, "children_bookstores_csv", None)
+
+    assert captured.value.missing_fields == {"address": ("ADDRESS",)}
+    assert captured.value.unknown_keys == ("ADDR_FULL",)
+
+
+def test_headerless_csv_does_not_leak_first_row_values(caplog):
+    # 헤더 없이 데이터부터 오면 첫 행 값이 열 이름 자리에 들어온다.
+    raw = "어린이책방,서울 종로구 1,N37.5, E126.9\n".encode()
+
+    with caplog.at_level(logging.WARNING, logger="mcst"):
+        with pytest.raises(McstSchemaDriftError) as captured:
+            _parse_csv_rows(raw, "children_bookstores_csv", None)
+
+    assert captured.value.unknown_key_count == 4
+    for value in ("어린이책방", "서울 종로구 1", "E126.9"):
+        assert value not in str(captured.value)
+        assert value not in caplog.text
+
+
+@pytest.mark.parametrize("raw", [b"", b"   \n  \n", b"\xef\xbb\xbf\n"])
+def test_empty_or_blank_body_fails_for_declared_dataset(raw):
+    with pytest.raises(McstSchemaDriftError) as captured:
+        _parse_csv_rows(raw, "golf_courses_status", None)
+
+    assert captured.value.result_code == "CSV_SCHEMA_MISMATCH"
+    assert "CSV 헤더가 없습니다" in str(captured.value)
+
+
+def test_empty_body_for_undeclared_dataset_stays_empty():
+    assert _parse_csv_rows(b"", "fixture", None) == []
 
 
 def test_alias_and_blank_values_are_accepted():
@@ -124,7 +164,7 @@ def test_empty_page_is_not_checked():
 
 
 def test_unknown_keys_are_bounded():
-    columns = [f"열{index:02d}" for index in range(30)] + ["X" * 200]
+    columns = ["호텔명"] + [f"열{index:02d}" for index in range(30)] + ["X" * 200]
     with pytest.raises(McstSchemaDriftError) as captured:
         check_columns("hotels_status", columns)
     assert len(captured.value.unknown_keys) == 10
@@ -141,7 +181,7 @@ async def test_odcloud_page_with_renamed_columns_raises_drift():
     with pytest.raises(McstSchemaDriftError) as captured:
         await client.public_libraries(per_page=1)
 
-    assert captured.value.unknown_keys == ("library_name",)
+    assert captured.value.unknown_key_count == 1
     assert "secret-key" not in str(captured.value)
 
 
@@ -168,7 +208,28 @@ async def test_kcisa_page_is_unverified_and_only_warns(caplog):
             page = await client.leisure_classes()
 
     assert page.items[0].name is None
-    assert "facility_title" in caplog.text
+    assert "leisure_classes" in caplog.text
+    assert "facility_title" not in caplog.text  # 모든 필드가 없으면 열 이름 대신 개수만
+
+
+async def test_kcisa_unverified_warning_is_logged_once_per_client(caplog, recwarn):
+    xml = (
+        "<response><header><resultCode>00</resultCode></header><body><items>"
+        "<item><title>시설</title></item>"
+        "</items><totalCount>1</totalCount></body></response>"
+    )
+    client = CultureOpenApiClient(
+        "secret-key",
+        session=FakeSession(FakeResponse(xml, headers={"Content-Type": "application/xml"})),
+    )
+
+    with caplog.at_level(logging.WARNING, logger="mcst"):
+        for page_no in (1, 2, 3):
+            await client.leisure_classes(page_no=page_no)
+
+    assert caplog.text.count("leisure_classes: 원천 형식 변경 감지") == 1
+    drift = [item for item in recwarn if issubclass(item.category, McstSchemaDriftWarning)]
+    assert len(drift) == 1
 
 
 async def test_odcloud_warn_mode_returns_page():
@@ -235,6 +296,14 @@ def test_recorded_kcisa_coordinates_parse_inside_korea(value):
         ("", None),
         ("N37.5", None),
         ("N37.5, N126.9", None),
+        # Map parse_kcisa_coordinates와 같은 변형.
+        ("위도：37.39860599, 경도：126.6432039", (126.6432039, 37.39860599)),
+        ("위도 ： 37.5, 경도 ： 127.0", (127.0, 37.5)),
+        ("+37.5, +127.0", (127.0, 37.5)),
+        ("N+37.5, E+127.0", (127.0, 37.5)),
+        ("N126.9, E37.5", (126.9, 37.5)),  # 축 표시가 뒤바뀜 → 범위로 바로잡음
+        ("N37.5, 127.0", (127.0, 37.5)),  # 한쪽만 축 표시 → 평문 경로
+        ("N10.0, E10.0", None),
         ("0, 0", None),
         ("abc, def", None),
     ],
