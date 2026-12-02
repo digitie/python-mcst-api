@@ -44,6 +44,7 @@ class McstClient:
             session=session,
             max_rps=max_rps,
             rate_limiter=self.rate_limiter,
+            schema_drift=schema_drift,
         )
         self.data_go = DataGoFileApiClient(
             service_key=service_key,

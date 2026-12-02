@@ -122,9 +122,20 @@ alias, 처음 보는 열 이름(최대 10개)만 담고 값은 담지 않는다.
 키가 없는 것은 정상이다. 새 열이 추가된 것만으로는 실패하지 않는다.
 
 표는 2026-12-02 실측 헤더 기준이며 `tests/fixtures/source_columns_20261202.json`에 열
-이름만 보관해 회귀 시험한다. 표에 없는 데이터셋은 검사하지 않는다. 꼭 필요하면
-`FileDataClient(schema_drift="warn")`·`DataGoFileApiClient(schema_drift="warn")`·
-`McstClient(schema_drift="warn")`로 경고 로그만 남기게 할 수 있다(기본 `"raise"`).
+이름만 보관해 회귀 시험한다. 표에 없는 데이터셋은 검사하지 않는다.
+
+**검증/미검증**: 라이브로 받은 경로(파일 19종, ODCloud 4종)의 필드는 검증이라 사라지면
+`schema_drift` 모드(기본 `"raise"`)를 따른다. 라이브로 받지 못한 경로 — ODCloud의 골프장(401)·
+공공체육시설·등록체육시설업(404), KCISA OpenAPI(`CultureRecord` 이름·주소 alias 표) — 는 미검증이라
+필드가 사라져도 `McstSchemaDriftWarning` 경고만 낸다(메시지 `[미검증]`, 예외의 `unverified_fields`).
+승격 절차는 `src/mcst/_schema.py` 머리말에 있다. 모든 형식 변경은 logger `mcst`에 매번 WARNING으로
+남는다(열 이름만). `warnings` 기본 필터는 반복을 한 번만 보이므로 장기 수집기는 이 logger를 본다.
+`FileDataClient`·`DataGoFileApiClient`·`CultureOpenApiClient`·`McstClient`에 `schema_drift="warn"`을 주면
+검증 필드도 경고만 낸다.
+
+`CultureRecord`는 KCISA의 `COORDINATES` 한 열(실측 형식 `"N37.5, E126.9"`, `"37.5 , 126.9"`,
+`"37.5 126.9"`, `"위도:37.5, 경도:126.9"`)을 경도·위도로 읽는다(`mcst._convert.parse_coordinates`,
+한국 범위 밖이면 `None`).
 
 ## 비동기 API 및 TPS 설정
 

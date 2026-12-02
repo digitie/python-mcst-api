@@ -16,6 +16,7 @@ from typing import Any
 from ._http import KcisaHttp, SessionLike
 from ._ratelimit import AsyncTokenBucket
 from ._redact import credential_values, redact_debug, redact_exception
+from ._schema import SchemaDriftMode, check_rows, validate_schema_drift_mode
 from .catalog import CULTURE_OPEN_APIS, CatalogEntry, DatasetKind, get_dataset
 from .debug import DebugRun, error_to_dict, processed_page
 from .exceptions import McstAuthError, McstError, McstNoDataError, McstRequestError
@@ -51,7 +52,10 @@ class CultureOpenApiClient:
         session: SessionLike | None = None,
         max_rps: float = 5.0,
         rate_limiter: AsyncTokenBucket | None = None,
+        schema_drift: SchemaDriftMode = "raise",
     ) -> None:
+        # KCISA 표는 라이브 응답이 없어 미검증이다 — 필드가 사라져도 경고와 logger 기록만 한다.
+        self.schema_drift: SchemaDriftMode = validate_schema_drift_mode(schema_drift)
         self.service_key = _clean_service_key(service_key) or _first_env(DEFAULT_ENV_NAMES)
         self.service_keys = _clean_service_keys(service_keys)
         self.rate_limiter = rate_limiter if rate_limiter is not None else AsyncTokenBucket(max_rps)
@@ -131,6 +135,13 @@ class CultureOpenApiClient:
                 params=params,
                 service_key=service_key,
                 timeout=timeout,
+            )
+            check_rows(
+                entry.slug,
+                payload.items,
+                endpoint=entry.endpoint_url,
+                mode=getattr(self, "schema_drift", "raise"),
+                surface="kcisa",
             )
             return Page(
                 items=tuple(CultureRecord.from_row(row) for row in payload.items),

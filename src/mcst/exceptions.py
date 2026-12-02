@@ -59,8 +59,13 @@ class McstSchemaDriftError(McstParseError):
     """원천 형식이 바뀌어 선언한 필드의 열(키)이 응답 전체에서 사라졌습니다.
 
     값은 담지 않습니다. ``missing_fields``는 "필드 → 찾았던 원천 열 이름 alias",
-    ``unknown_keys``는 응답에서 처음 보는 열 이름(최대 몇 개)입니다.
+    ``unknown_keys``는 응답에서 처음 보는 열 이름(최대 몇 개)입니다. ``unverified_fields``는
+    ``missing_fields`` 중 실응답으로 확인하지 못한 필드입니다(메시지에 ``[미검증]``). 미검증
+    필드만 사라졌으면 이 예외 대신 :class:`McstSchemaDriftWarning` 경고만 냅니다. 같은 응답을
+    다시 받아도 같으므로 재시도 근거가 아닙니다(``retryable``은 늘 ``False``).
     """
+
+    retryable = False
 
     def __init__(
         self,
@@ -71,9 +76,11 @@ class McstSchemaDriftError(McstParseError):
         endpoint: str | None = None,
         result_code: str = "SCHEMA_DRIFT",
         row_count: int | None = None,
+        unverified_fields: tuple[str, ...] = (),
     ) -> None:
         missing_text = ", ".join(
-            f"{field}({'|'.join(aliases)})" for field, aliases in missing_fields.items()
+            f"{field}({'|'.join(aliases)})" + ("[미검증]" if field in unverified_fields else "")
+            for field, aliases in missing_fields.items()
         )
         unknown_text = ", ".join(unknown_keys) if unknown_keys else "없음"
         scope = f"{row_count}개 행 모두에" if row_count is not None else "헤더에"
@@ -88,3 +95,8 @@ class McstSchemaDriftError(McstParseError):
         self.missing_fields = dict(missing_fields)
         self.unknown_keys = tuple(unknown_keys)
         self.row_count = row_count
+        self.unverified_fields = tuple(unverified_fields)
+
+
+class McstSchemaDriftWarning(UserWarning):
+    """형식 변경을 예외 대신 알릴 때의 경고(``schema_drift="warn"`` 또는 미검증 필드만 사라짐)."""
