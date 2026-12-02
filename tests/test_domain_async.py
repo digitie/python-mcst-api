@@ -80,7 +80,19 @@ async def test_domain_pagination_and_file_roundtrip(tmp_path):
             for n in range((page - 1) * 2 + 1, page * 2 + 1)
         ]
         if request.url.host == "api.odcloud.kr":
-            return httpx.Response(200, json={"data": rows, "totalCount": 4})
+            # 실측 도서관 열(도서관명·도서관코드·행정구역·시군구)을 갖춰야
+            # 형식 변경 검사를 통과한다.
+            library_rows = [
+                {
+                    **row,
+                    "도서관명": row["title"],
+                    "도서관코드": row["code"],
+                    "행정구역": "서울",
+                    "시군구": "종로구",
+                }
+                for row in rows
+            ]
+            return httpx.Response(200, json={"data": library_rows, "totalCount": 4})
         if mode == "repeat":
             rows = [{"title": "같은 시설", "code": "00001"}]
         return httpx.Response(

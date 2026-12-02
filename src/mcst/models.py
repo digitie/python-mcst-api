@@ -7,7 +7,7 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ._convert import first_value, to_float_or_none
+from ._convert import first_value, parse_coordinates, to_float_or_none
 
 T = TypeVar("T")
 RawRecord = dict[str, Any]
@@ -46,46 +46,69 @@ class CultureRecord(BaseModel):
 
     @classmethod
     def from_row(cls, row: Mapping[str, Any]) -> CultureRecord:
+        longitude = to_float_or_none(first_value(row, *LONGITUDE_ALIASES))
+        latitude = to_float_or_none(first_value(row, *LATITUDE_ALIASES))
+        if longitude is None or latitude is None:
+            # KCISA 파일·API 행은 좌표를 `COORDINATES` 한 열에 "N37.5, E126.9" 꼴로 준다(실측).
+            pair = parse_coordinates(first_value(row, *COORDINATES_ALIASES))
+            if pair is not None:
+                longitude, latitude = pair
         return cls(
-            name=_text(
-                row,
-                "title",
-                "TITLE",
-                "name",
-                "NAME",
-                "facName",
-                "fcltyNm",
-                "facilityName",
-                "contentsName",
-                "문화시설명",
-                "시설명",
-                "장소명",
-                "서점명",
-                "업소명",
-                "콘텐츠명",
+            name=_text(row, *NAME_ALIASES),
+            address=_text(row, *ADDRESS_ALIASES),
+            tel=_text(
+                row, "tel", "TEL", "phone", "phoneNumber", "CONTACT_POINT", "전화번호", "연락처"
             ),
-            address=_text(
-                row,
-                "address",
-                "addr",
-                "ADDR",
-                "roadAddress",
-                "jibunAddress",
-                "주소",
-                "도로명주소",
-                "소재지",
-            ),
-            tel=_text(row, "tel", "TEL", "phone", "phoneNumber", "전화번호", "연락처"),
             url=_text(row, "url", "URL", "homepage", "홈페이지", "관련URL"),
-            longitude=to_float_or_none(
-                first_value(row, "longitude", "lon", "lng", "mapx", "x", "경도")
-            ),
-            latitude=to_float_or_none(
-                first_value(row, "latitude", "lat", "mapy", "y", "위도")
-            ),
-            category=_text(row, "category", "type", "분류", "구분", "장르"),
+            longitude=longitude,
+            latitude=latitude,
+            category=_text(row, *CATEGORY_ALIASES),
             raw=dict(row),
         )
+
+
+NAME_ALIASES: tuple[str, ...] = (
+    "title",
+    "TITLE",
+    "name",
+    "NAME",
+    "PLACENAME",
+    "facName",
+    "fcltyNm",
+    "FCLTY_NM",
+    "facilityName",
+    "contentsName",
+    "문화시설명",
+    "시설명",
+    "장소명",
+    "서점명",
+    "업소명",
+    "콘텐츠명",
+)
+ADDRESS_ALIASES: tuple[str, ...] = (
+    "address",
+    "addr",
+    "ADDR",
+    "ADDRESS",
+    "roadAddress",
+    "jibunAddress",
+    "FCLTY_ROAD_NM_ADDR",
+    "주소",
+    "도로명주소",
+    "소재지",
+)
+LONGITUDE_ALIASES: tuple[str, ...] = ("longitude", "lon", "lng", "mapx", "x", "FCLTY_LO", "경도")
+LATITUDE_ALIASES: tuple[str, ...] = ("latitude", "lat", "mapy", "y", "FCLTY_LA", "위도")
+COORDINATES_ALIASES: tuple[str, ...] = ("COORDINATES", "coordinates")
+CATEGORY_ALIASES: tuple[str, ...] = (
+    "category",
+    "CATEGORY1",
+    "type",
+    "SUBJECT_KEYWORD",
+    "분류",
+    "구분",
+    "장르",
+)
 
 
 def _text(row: Mapping[str, Any], *names: str) -> str | None:

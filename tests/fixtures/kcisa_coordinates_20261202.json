@@ -1,0 +1,65 @@
+{
+ "_note": "2026-12-02 실측 KCISA 파일데이터 COORDINATES 값 형식별 예시(공공 시설 좌표만, 이름·주소 없음).",
+ "examples": {
+  "world_restaurants_csv": {
+   "rows": 9502,
+   "values": [
+    "N36.960756, E127.043367"
+   ]
+  },
+  "pet_friendly_culture_facilities_csv": {
+   "rows": 23929,
+   "values": [
+    "N37.4711305, E126.937598"
+   ]
+  },
+  "barrier_free_places_csv": {
+   "rows": 12550,
+   "values": [
+    "N37.57590409, E126.976842"
+   ]
+  },
+  "leisure_activity_facilities_csv": {
+   "rows": 24537,
+   "values": [
+    "N35.16991114, E128.0624216"
+   ]
+  },
+  "family_infant_culture_facilities_csv": {
+   "rows": 8580,
+   "values": [
+    "N37.52755858, E127.0428869"
+   ]
+  },
+  "leisure_camping_facilities_csv": {
+   "rows": 2477,
+   "values": [
+    "N36.1971827203994, E127.291442458105"
+   ]
+  },
+  "media_famous_places_csv": {
+   "rows": 15034,
+   "values": [
+    "N37.545904, E126.92094"
+   ]
+  },
+  "independent_bookstores_csv": {
+   "rows": 327,
+   "values": [
+    "35.86561079 , 128.6083915"
+   ]
+  },
+  "cafe_bookstores_csv": {
+   "rows": 1064,
+   "values": [
+    "37.54497283 126.9676467"
+   ]
+  },
+  "children_bookstores_csv": {
+   "rows": 795,
+   "values": [
+    "위도:37.55254849, 경도:126.838571"
+   ]
+  }
+ }
+}

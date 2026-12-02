@@ -109,6 +109,40 @@ ZIP은 가장 얕은 경로의 CSV 후보가 하나일 때만 선택한다. 같�
 7열을 추가로 검증해 데이터사전 오선택을 막고 추가 행정코드 열은 보존한다.
 HTML 응답을 빈 CSV 성공으로 처리하지 않는다.
 
+### 원천 형식 변경 감지
+
+파일데이터는 재등록 때 열 이름이 통째로 바뀌곤 한다(예: 아동서점 2026-08-15 재등록).
+행을 `dict`로만 돌려주면 소비자의 `row.get("옛 열")`이 오류 없이 `None`이 되어 모든 행이
+조용히 버려진다. 그래서 `mcst._schema.SOURCE_FIELDS`에 데이터셋별 "필드 → 원천 열 이름
+alias" 표를 두고, CSV 헤더(`FileDataClient.read_csv`/`iter_csv`)와 ODCloud 한 페이지의
+모든 행 키(`DataGoFileApiClient.request`)에서 어떤 필드의 alias가 **하나도 없으면**
+`McstSchemaDriftError`(`McstParseError` 하위, `failure_kind="parse"`)를 낸다. CSV 경로의
+`result_code`는 기존 골프장 검증과 같은 `CSV_SCHEMA_MISMATCH`다. 오류에는 사라진 필드와
+alias, 처음 보는 열 이름(최대 10개)만 담고 값은 담지 않는다. 값이 빈 칸이거나 일부 행에만
+키가 없는 것은 정상이다. 새 열이 추가된 것만으로는 실패하지 않는다.
+
+표는 2026-12-02 실측 헤더 기준이며 `tests/fixtures/source_columns_20261202.json`에 열
+이름만 보관해 회귀 시험한다. 표에 없는 데이터셋은 검사하지 않는다.
+
+**검증/미검증**: 라이브로 받은 경로(파일 19종, ODCloud 4종)의 필드는 검증이라 사라지면
+`schema_drift` 모드(기본 `"raise"`)를 따른다. 라이브로 받지 못한 경로 — ODCloud의 골프장(401)·
+공공체육시설·등록체육시설업(404), KCISA OpenAPI(`CultureRecord` 이름·주소 alias 표) — 는 미검증이라
+필드가 사라져도 `McstSchemaDriftWarning` 경고만 낸다(메시지 `[미검증]`, 예외의 `unverified_fields`).
+승격 절차는 `src/mcst/_schema.py` 머리말에 있다. 모든 형식 변경은 logger `mcst`에 매번 WARNING으로
+남는다(열 이름만). `warnings` 기본 필터는 반복을 한 번만 보이므로 장기 수집기는 이 logger를 본다.
+`FileDataClient`·`DataGoFileApiClient`·`CultureOpenApiClient`·`McstClient`에 `schema_drift="warn"`을 주면
+검증 필드도 경고만 낸다.
+
+표가 있는 데이터셋인데 CSV 헤더가 없으면(빈 본문·공백뿐인 본문) `CSV_SCHEMA_MISMATCH`로 실패한다.
+선언한 필드가 하나도 없으면 헤더 없는 파일일 수 있으므로(첫 데이터 행이 열 이름 자리에 들어옴) 처음 보는
+열의 이름 대신 개수만 싣는다(`unknown_key_count`). KCISA OpenAPI의 미검증 경고는 클라이언트 하나당
+(데이터셋, 사라진 필드)마다 한 번만 남긴다.
+
+`CultureRecord`는 KCISA의 `COORDINATES` 한 열(실측 형식 `"N37.5, E126.9"`, `"37.5 , 126.9"`,
+`"37.5 126.9"`, `"위도:37.5, 경도:126.9"`)을 경도·위도로 읽는다(`mcst._convert.parse_coordinates`).
+Map `parse_kcisa_coordinates`처럼 전각 콜론·`+` 부호·한쪽만 축 표시도 받고, 경도·위도가 뒤바뀐 것(잘못된
+축 표시 포함)은 한국 범위로 감지해 바로잡는다. 어느 쪽으로도 범위 밖이면 `None`.
+
 ## 비동기 API 및 TPS 설정
 
 `McstClient`, `CultureOpenApiClient`, `DataGoFileApiClient`, `FileDataClient`는

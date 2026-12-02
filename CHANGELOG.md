@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 원천 형식 변경 감지 (2026-12-02)
+
+- 데이터셋별 "필드 → 원천 열 이름 alias" 표(`SOURCE_FIELDS`, 실측 헤더 기준)를 두고
+  CSV 헤더와 ODCloud 페이지 키에서 필드가 통째로 사라지면 `McstSchemaDriftError`
+  (`McstParseError` 하위)로 실패한다. 값이 빈 것·일부 행만 빠진 것·새 열 추가는 실패가 아니다.
+- 골프장 7열 검증을 이 표로 옮겼다(`result_code="CSV_SCHEMA_MISMATCH"` 유지).
+- `FileDataClient`/`DataGoFileApiClient`/`McstClient`에 `schema_drift="raise"|"warn"` 인자를
+  추가했다. 기본은 `"raise"`.
+- 검증/미검증 구분: 라이브로 받지 못한 경로(ODCloud 골프장·공공체육시설·등록체육시설업, KCISA OpenAPI)는
+  미검증이라 필드가 사라져도 `McstSchemaDriftWarning` 경고만 낸다(메시지 `[미검증]`,
+  `unverified_fields`, `retryable=False`). 승격 절차는 `src/mcst/_schema.py` 머리말.
+- 모든 형식 변경을 logger `mcst`에 매번 WARNING으로 남긴다(열 이름만).
+- 표가 있는 데이터셋의 빈 본문·공백뿐인 본문을 빈 성공으로 넘기지 않고 `CSV_SCHEMA_MISMATCH`로 실패한다
+  (골프장의 예전 동작을 모든 표 데이터셋으로).
+- 선언한 필드가 하나도 없으면(헤더 없는 파일일 수 있음) 처음 보는 열의 이름 대신 개수만 싣는다
+  (`unknown_key_count`) — 첫 행 값이 오류·로그로 새지 않게 한다.
+- KCISA OpenAPI 미검증 경고는 클라이언트 하나당 (데이터셋, 사라진 필드)마다 한 번만 남긴다.
+- `parse_coordinates`가 전각 콜론·`+` 부호·한쪽만 축 표시·뒤바뀐 축 표시를 Map과 같게 받는다.
+- `CultureRecord`가 KCISA `COORDINATES` 열(실측 4형식)을 경도·위도로 읽는다. 지금까지는 좌표 alias에
+  `COORDINATES`가 없어 늘 `None`이었다. 이름·주소·분류 alias에 `PLACENAME`·`FCLTY_*`·`CATEGORY1` 등 실측 열을 더했다.
+
 ### 파일 승인·ZIP 골프장 자료 복구 (2026-11-04)
 
 - 현재 data.go.kr 파일 버튼의 metadata POST와 다운로드 직전 승인 확인을 지원한다.

@@ -178,7 +178,9 @@ async def test_culture_client_requires_key_when_calling_endpoint():
 
 async def test_data_go_client_parses_odcloud_shape():
     response = FakeResponse(
-        '{"page":1,"perPage":1,"totalCount":2,"data":[{"도서관명":"시립 도서관"}]}',
+        '{"page":1,"perPage":1,"totalCount":2,'
+        '"data":[{"도서관명":"시립 도서관",'
+        '"도서관코드":"111001","행정구역":"서울","시군구":"종로구"}]}',
         headers={"Content-Type": "application/json"},
     )
     session = FakeSession(response)
@@ -187,7 +189,9 @@ async def test_data_go_client_parses_odcloud_shape():
     page = await client.public_libraries(per_page=1)
 
     assert page.total_count == 2
-    assert page.items == ({"도서관명": "시립 도서관"},)
+    assert page.items == (
+        {"도서관명": "시립 도서관", "도서관코드": "111001", "행정구역": "서울", "시군구": "종로구"},
+    )
     assert "serviceKey" in session.calls[0][1]
 
 
@@ -231,7 +235,9 @@ async def test_async_culture_client_parses_xml_page():
 @pytest.mark.asyncio
 async def test_async_data_go_client_parses_odcloud_shape():
     response = FakeResponse(
-        '{"page":1,"perPage":1,"totalCount":1,"data":[{"도서관명":"비동기 도서관"}]}',
+        '{"page":1,"perPage":1,"totalCount":1,'
+        '"data":[{"도서관명":"비동기 도서관",'
+        '"도서관코드":"111001","행정구역":"서울","시군구":"종로구"}]}',
         headers={"Content-Type": "application/json"},
     )
     session = AsyncFakeSession(response)
@@ -239,7 +245,14 @@ async def test_async_data_go_client_parses_odcloud_shape():
     async with DataGoFileApiClient("secret-key", session=session) as client:
         page = await client.public_libraries(per_page=1)
 
-    assert page.items == ({"도서관명": "비동기 도서관"},)
+    assert page.items == (
+        {
+            "도서관명": "비동기 도서관",
+            "도서관코드": "111001",
+            "행정구역": "서울",
+            "시군구": "종로구",
+        },
+    )
     assert session.calls[0][1]["serviceKey"] == "secret-key"
 
 
@@ -272,7 +285,7 @@ async def test_file_client_reads_csv_with_encoding_fallback():
     """FILE_DOWNLOAD 데이터셋은 상세페이지 스크레이핑 → CSV 다운로드 2-hop이고,
     utf-8로 못 읽는 본문은 cp949 폴백으로 디코딩한다."""
 
-    csv_bytes = "name,address\n가나다,서울\n".encode("cp949")
+    csv_bytes = "TITLE,ADDRESS,CATEGORY1\n가나다,서울,강습\n".encode("cp949")
     session = RoutedFakeSession(
         {
             _LEISURE_CLASSES_DETAIL_URL: FakeResponse(_LEISURE_CLASSES_DETAIL_HTML),
@@ -283,7 +296,7 @@ async def test_file_client_reads_csv_with_encoding_fallback():
 
     rows = await client.read_csv("leisure_classes_csv")
 
-    assert rows == [{"name": "가나다", "address": "서울"}]
+    assert rows == [{"TITLE": "가나다", "ADDRESS": "서울", "CATEGORY1": "강습"}]
     assert [url for url, _ in session.calls] == [
         _LEISURE_CLASSES_DETAIL_URL,
         _LEISURE_CLASSES_CSV_URL,

@@ -31,6 +31,8 @@ from .exceptions import (
     McstParseError,
     McstRateLimitError,
     McstRequestError,
+    McstSchemaDriftError,
+    McstSchemaDriftWarning,
     McstServerError,
 )
 from .file_data import FileDataClient, extract_download_url
@@ -62,6 +64,8 @@ __all__ = [
     "McstParseError",
     "McstRateLimitError",
     "McstRequestError",
+    "McstSchemaDriftError",
+    "McstSchemaDriftWarning",
     "McstServerError",
     "Page",
     "RawRecord",

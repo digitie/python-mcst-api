@@ -9,6 +9,7 @@ from typing import Any
 from ._http import SessionLike
 from ._ratelimit import AsyncTokenBucket
 from ._redact import credential_values, redact_debug
+from ._schema import SchemaDriftMode
 from .catalog import CatalogEntry, DatasetKind, get_dataset
 from .culture import CultureOpenApiClient
 from .data_go import DataGoFileApiClient
@@ -32,6 +33,7 @@ class McstClient:
         session: SessionLike | None = None,
         max_rps: float = 5.0,
         rate_limiter: AsyncTokenBucket | None = None,
+        schema_drift: SchemaDriftMode = "raise",
     ) -> None:
         self.rate_limiter = rate_limiter if rate_limiter is not None else AsyncTokenBucket(max_rps)
         self.culture = CultureOpenApiClient(
@@ -42,6 +44,7 @@ class McstClient:
             session=session,
             max_rps=max_rps,
             rate_limiter=self.rate_limiter,
+            schema_drift=schema_drift,
         )
         self.data_go = DataGoFileApiClient(
             service_key=service_key,
@@ -51,6 +54,7 @@ class McstClient:
             session=session,
             max_rps=max_rps,
             rate_limiter=self.rate_limiter,
+            schema_drift=schema_drift,
         )
         self.file_data = FileDataClient(
             timeout=max(timeout, 20.0),
@@ -58,6 +62,7 @@ class McstClient:
             session=session,
             max_rps=max_rps,
             rate_limiter=self.rate_limiter,
+            schema_drift=schema_drift,
         )
         self.closed = False
 
