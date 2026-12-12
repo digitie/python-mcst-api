@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from types import TracebackType
 from typing import Any
 
+import httpx
+
 from ._http import SessionLike
 from ._ratelimit import AsyncTokenBucket
 from ._redact import credential_values, redact_debug
@@ -33,8 +35,12 @@ class McstClient:
         session: SessionLike | None = None,
         max_rps: float = 5.0,
         rate_limiter: AsyncTokenBucket | None = None,
+        http_transport: httpx.AsyncBaseTransport | None = None,
         schema_drift: SchemaDriftMode = "raise",
     ) -> None:
+        # http_transport: 내부 httpx client가 거칠 httpx transport(호출 로그 래퍼 등). 빌려 쓰므로
+        # aclose()가 닫지 않는다. 연결 한도·TLS 같은 transport 설정은 호출자 몫이다.
+        # session과 함께 주면 ValueError.
         self.rate_limiter = rate_limiter if rate_limiter is not None else AsyncTokenBucket(max_rps)
         self.culture = CultureOpenApiClient(
             service_key=service_key,
@@ -44,6 +50,7 @@ class McstClient:
             session=session,
             max_rps=max_rps,
             rate_limiter=self.rate_limiter,
+            http_transport=http_transport,
             schema_drift=schema_drift,
         )
         self.data_go = DataGoFileApiClient(
@@ -54,6 +61,7 @@ class McstClient:
             session=session,
             max_rps=max_rps,
             rate_limiter=self.rate_limiter,
+            http_transport=http_transport,
             schema_drift=schema_drift,
         )
         self.file_data = FileDataClient(
@@ -62,6 +70,7 @@ class McstClient:
             session=session,
             max_rps=max_rps,
             rate_limiter=self.rate_limiter,
+            http_transport=http_transport,
             schema_drift=schema_drift,
         )
         self.closed = False
