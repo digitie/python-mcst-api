@@ -21,7 +21,7 @@ from xml.etree import ElementTree
 import httpx
 
 from ._convert import to_int_or_none, without_none
-from ._httpx import send_after_token
+from ._httpx import BorrowedAsyncTransport, send_after_token
 from ._ratelimit import AsyncTokenBucket
 from ._redact import credential_values, redact_exception, redact_secret
 from .debug import redact_sensitive
@@ -81,14 +81,20 @@ class NormalizedPayload:
     raw: Any
 
 
-def build_session() -> SessionLike:
-    """기본 헤더를 적용한 httpx 비동기 클라이언트를 만듭니다."""
+def build_session(http_transport: httpx.AsyncBaseTransport | None = None) -> SessionLike:
+    """기본 헤더를 적용한 httpx 비동기 클라이언트를 만듭니다.
+
+    ``http_transport``를 주면 그 transport를 빌려 쓴다(client가 닫혀도 닫지 않는다).
+    """
 
     return cast(
         SessionLike,
         httpx.AsyncClient(
             headers={"User-Agent": DEFAULT_USER_AGENT},
             follow_redirects=True,
+            transport=(
+                BorrowedAsyncTransport(http_transport) if http_transport is not None else None
+            ),
         ),
     )
 
@@ -105,7 +111,18 @@ class HttpClient:
         retries: int = 3,
         max_rps: float = 5.0,
         rate_limiter: AsyncTokenBucket | None = None,
+        http_transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        """``http_transport``: 직접 만드는 httpx client가 거칠 transport(호출 로그 래퍼 등).
+
+        빌려 쓰므로 닫지 않는다. timeout·redirect·User-Agent는 그대로이고, 연결 한도·TLS 같은
+        transport 수준 설정은 호출자 몫이다. ``session``과 함께 주면 ``ValueError``.
+        """
+        if session is not None and http_transport is not None:
+            raise ValueError("pass only one of session or http_transport")
+        if http_transport is not None and not isinstance(http_transport, httpx.AsyncBaseTransport):
+            raise TypeError("http_transport must be httpx.AsyncBaseTransport")
+        self._http_transport = http_transport
         self.service_key = service_key
         self.rate_limiter = rate_limiter if rate_limiter is not None else AsyncTokenBucket(max_rps)
         self._session = session
@@ -127,7 +144,11 @@ class HttpClient:
         if self.closed:
             raise RuntimeError("client is closed")
         if self._session is None:
-            self._session = build_session()
+            self._session = (
+                build_session()
+                if self._http_transport is None
+                else build_session(self._http_transport)
+            )
         self._validate_session(self._session)
         return self._session
 

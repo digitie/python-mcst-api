@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### httpx transport 주입 (2026-12-12)
+
+- `FileDataClient`·`CultureOpenApiClient`·`DataGoFileApiClient`·`McstClient`(와 내부 `HttpClient`)에
+  keyword-only `http_transport: httpx.AsyncBaseTransport | None = None`을 추가했다. 라이브러리가 만드는
+  httpx client가 그 transport를 거친다(예: 운영 콘솔 호출 로그 transport 래퍼) — 상세 페이지 스크레이핑·
+  파일 승인 POST·CSV 다운로드와 redirect 후속 요청 모두. timeout·redirect·User-Agent는 그대로이고 연결
+  한도·TLS 같은 transport 수준 설정은 호출자 몫이다. **빌려 쓴다** — `aclose()`가 닫지 않는다.
+  `session`과 함께 주면 `ValueError`. 생략하면 종전과 같다.
+
 ### 원천 형식 변경 감지 (2026-12-02)
 
 - 데이터셋별 "필드 → 원천 열 이름 alias" 표(`SOURCE_FIELDS`, 실측 헤더 기준)를 두고

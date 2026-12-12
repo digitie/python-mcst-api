@@ -13,6 +13,8 @@ from collections.abc import AsyncIterator, Mapping
 from types import TracebackType
 from typing import Any
 
+import httpx
+
 from ._http import KcisaHttp, SessionLike
 from ._ratelimit import AsyncTokenBucket
 from ._redact import credential_values, redact_debug, redact_exception
@@ -52,8 +54,12 @@ class CultureOpenApiClient:
         session: SessionLike | None = None,
         max_rps: float = 5.0,
         rate_limiter: AsyncTokenBucket | None = None,
+        http_transport: httpx.AsyncBaseTransport | None = None,
         schema_drift: SchemaDriftMode = "raise",
     ) -> None:
+        # http_transport: 내부 httpx client가 거칠 httpx transport(호출 로그 래퍼 등). 빌려 쓰므로
+        # aclose()가 닫지 않는다. 연결 한도·TLS 같은 transport 설정은 호출자 몫이다.
+        # session과 함께 주면 ValueError.
         # KCISA 표는 라이브 응답이 없어 미검증이다 — 필드가 사라져도 경고와 logger 기록만 한다.
         self.schema_drift: SchemaDriftMode = validate_schema_drift_mode(schema_drift)
         # 미검증 KCISA 경고는 클라이언트 수명 동안 (데이터셋, 사라진 필드)마다 한 번만 남긴다.
@@ -68,6 +74,7 @@ class CultureOpenApiClient:
             session=session,
             max_rps=max_rps,
             rate_limiter=self.rate_limiter,
+            http_transport=http_transport,
         )
         self.closed = False
 

@@ -108,8 +108,12 @@ class FileDataClient:
         session: SessionLike | None = None,
         max_rps: float = 5.0,
         rate_limiter: AsyncTokenBucket | None = None,
+        http_transport: httpx.AsyncBaseTransport | None = None,
         schema_drift: SchemaDriftMode = "raise",
     ) -> None:
+        # http_transport: 내부 httpx client가 거칠 httpx transport(호출 로그 래퍼 등). 빌려 쓰므로
+        # aclose()가 닫지 않는다. 연결 한도·TLS 같은 transport 설정은 호출자 몫이다.
+        # session과 함께 주면 ValueError.
         # CSV 열 이름이 바뀌면 기본은 McstSchemaDriftError로 실패한다. "warn"은 경고 로그만 남긴다.
         self.schema_drift: SchemaDriftMode = validate_schema_drift_mode(schema_drift)
         self.rate_limiter = rate_limiter if rate_limiter is not None else AsyncTokenBucket(max_rps)
@@ -119,6 +123,7 @@ class FileDataClient:
             session=session,
             max_rps=max_rps,
             rate_limiter=self.rate_limiter,
+            http_transport=http_transport,
         )
         self.closed = False
 
