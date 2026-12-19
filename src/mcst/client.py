@@ -89,10 +89,19 @@ class McstClient:
         await self.aclose()
 
     async def aclose(self) -> None:
-        await self.culture.aclose()
-        await self.data_go.aclose()
-        await self.file_data.aclose()
-        self.closed = True
+        errors: list[Exception] = []
+        try:
+            for child in (self.culture, self.data_go, self.file_data):
+                try:
+                    await child.aclose()
+                except Exception as exc:
+                    errors.append(exc)
+        finally:
+            self.closed = True
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise ExceptionGroup("하위 클라이언트 종료 중 오류가 발생했습니다.", errors)
 
     async def debug_fetch(
         self,
@@ -122,6 +131,7 @@ class McstClient:
                 page_no=page_no,
                 per_page=num_of_rows,
                 params=params,
+                timeout=timeout,
             )
         return redact_debug(
             _unsupported_kind_run(

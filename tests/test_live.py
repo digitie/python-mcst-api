@@ -7,8 +7,12 @@ import zipfile
 import pytest
 
 from mcst import CultureOpenApiClient, FileDataClient, McstClient
+from mcst._convert import parse_coordinates
+from mcst._schema import ODCLOUD_VERIFIED
 from mcst.catalog import ALL_DATASETS, DatasetKind
+from mcst.debug import REDACTED
 from mcst.exceptions import McstAuthError, McstNetworkError
+from mcst.models import CultureRecord
 
 pytestmark = [
     pytest.mark.live,
@@ -38,16 +42,35 @@ async def test_live_kcisa(slug):
     assert key not in repr(page.raw)
 
 
-async def test_live_odcloud_public_libraries_and_debug():
+@pytest.mark.parametrize("slug", sorted(ODCLOUD_VERIFIED))
+async def test_live_odcloud_verified_datasets(slug):
     key = os.getenv("DATA_GO_KR_SERVICE_KEY")
     if not key:
         pytest.skip("DATA_GO_KR_SERVICE_KEY 미설정")
     async with McstClient(key, timeout=20, retries=0) as client:
-        page = await client.data_go.public_libraries(per_page=1)
-        assert page.items
-        run = await client.data_go.debug_request("public_libraries", per_page=1)
+        page = await client.data_go.request(slug, per_page=1)
+        assert page.items, f"{slug}: 빈 ODCloud 응답"
+        assert key not in repr(page.raw)
+
+
+async def test_live_odcloud_debug_fetch_and_iter_items():
+    key = os.getenv("DATA_GO_KR_SERVICE_KEY")
+    if not key:
+        pytest.skip("DATA_GO_KR_SERVICE_KEY 미설정")
+    async with McstClient(key, timeout=20, retries=0) as client:
+        run = await client.debug_fetch("hotels_status", num_of_rows=1)
         assert run.error is None, run.error
         assert run.parsed.items
+        assert run.request["query"]["serviceKey"] == REDACTED
+        assert key not in repr(run)
+
+        items = [
+            item
+            async for item in client.data_go.iter_items(
+                "public_libraries", per_page=2, max_pages=2, max_items=3
+            )
+        ]
+        assert len(items) == 3
 
 
 @pytest.mark.parametrize(
@@ -73,19 +96,35 @@ async def test_live_file_csv(slug, record_property):
         isinstance(key, str) and not key.lstrip().startswith(("<", "{", "[")) for key in rows[0]
     ), f"{slug}: CSV 대신 HTML/XML/JSON 오류 본문 또는 잘못된 컬럼 수 수신"
 
+    # 좌표 열이 있는 파일데이터는 실응답 행의 좌표 파싱과 CultureRecord 변환도 검증한다.
+    if "COORDINATES" in rows[0]:
+        coord_row = next((r for r in rows[:200] if r.get("COORDINATES", "").strip()), None)
+        if coord_row is not None:
+            parsed_coords = parse_coordinates(coord_row["COORDINATES"])
+            assert parsed_coords is not None, (
+                f"{slug}: 좌표 파싱 실패: {coord_row['COORDINATES']!r}"
+            )
+            record = CultureRecord.from_row(coord_row)
+            assert record.longitude == parsed_coords[0]
+            assert record.latitude == parsed_coords[1]
+
 
 @pytest.mark.parametrize(
-    "slug,marker",
+    "slug,zip_marker",
     [
         ("public_sports_facilities", "xl/workbook.xml"),
         ("registered_sports_businesses", "Contents/header.xml"),
     ],
 )
-async def test_live_file_document_download(slug, marker):
-    # 실제 원본은 XLSX/HWPX이므로 다운로드 계약과 컨테이너 무결성을 확인한다.
+async def test_live_file_document_download(slug, zip_marker):
+    # 실제 원본은 XLSX/HWPX/PDF 문서이므로 다운로드 계약과 컨테이너 무결성을 확인한다.
     async with FileDataClient(timeout=30, retries=0) as client:
         data = await client.download(slug)
+    assert data, f"{slug}: 빈 문서 응답"
+    if data.startswith(b"%PDF-"):
+        assert b"%%EOF" in data[-1024:], f"{slug}: PDF 종료 마커 없음"
+        return
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        assert marker in archive.namelist()
-        assert archive.read(marker)
+        assert zip_marker in archive.namelist()
+        assert archive.read(zip_marker)
         assert archive.testzip() is None

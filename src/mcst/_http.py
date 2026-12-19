@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 import logging
 import math
 import random
@@ -68,7 +69,7 @@ DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (compatible; mcst/0.1; +https://github.com/digitie/python-mcst-api)"
 )
 SENSITIVE_QUERY_RE = re.compile(
-    r"(?i)(serviceKey|service_key|api_key|apikey|access_token|refresh_token)=([^&\s)]+)"
+    r"(?i)(serviceKey|service_key|authKey|auth_key|api_key|apikey|access_token|refresh_token)=([^&\s)]+)"
 )
 
 
@@ -337,15 +338,7 @@ class HttpClient:
         response = await self.get_response(
             url, params, service_key=active_service_key, timeout=timeout
         )
-        try:
-            return response.json()
-        except ValueError:
-            text = _redact(response.text, active_service_key)[:300]
-            raise McstParseError(
-                f"response was not valid JSON: {text}",
-                endpoint=url,
-                failure_kind="parse",
-            ) from None
+        return _json_payload(response, url, active_service_key)
 
 
 class KcisaHttp(HttpClient):
@@ -398,8 +391,8 @@ class KcisaHttp(HttpClient):
         )
         payload = _decode_payload(response, endpoint_url, active_service_key)
         response_data["body"] = redact_sensitive(payload)
+        _raise_for_payload_error(payload, endpoint_url, service_key=active_service_key)
         normalized = _normalize_payload(payload, page_no=page_no, num_of_rows=num_of_rows)
-        _raise_for_payload_error(normalized.raw, endpoint_url, service_key=active_service_key)
         return normalized, request_data, response_data
 
 
@@ -541,9 +534,8 @@ def _normalized_response(
     num_of_rows: int,
 ) -> NormalizedPayload:
     payload = _decode_payload(response, endpoint_url, service_key)
-    normalized = _normalize_payload(payload, page_no=page_no, num_of_rows=num_of_rows)
-    _raise_for_payload_error(normalized.raw, endpoint_url, service_key=service_key)
-    return normalized
+    _raise_for_payload_error(payload, endpoint_url, service_key=service_key)
+    return _normalize_payload(payload, page_no=page_no, num_of_rows=num_of_rows)
 
 
 def _normalized_odcloud_payload(
@@ -684,7 +676,7 @@ def _decode_payload(
     response: ResponseLike, endpoint: str = "", service_key: str | None = None
 ) -> Any:
     content_type = response.headers.get("Content-Type", "").casefold()
-    text = response.text.strip()
+    text = response.text.lstrip("\ufeff").strip()
     if "json" in content_type or text.startswith("{") or text.startswith("["):
         return _json_payload(response, endpoint, service_key)
     if text.startswith("<"):
@@ -703,7 +695,13 @@ def _json_payload(response: ResponseLike, endpoint: str, service_key: str | None
     try:
         return response.json()
     except ValueError:
-        text = _redact(response.text, service_key)[:300]
+        raw_text = response.text
+        if raw_text.startswith("\ufeff"):
+            try:
+                return json.loads(raw_text.lstrip("\ufeff"))
+            except ValueError:
+                pass
+        text = _redact(raw_text, service_key)[:300]
         raise McstParseError(
             f"response was not valid JSON: {text}",
             endpoint=endpoint,
@@ -749,6 +747,8 @@ def _normalize_payload(payload: Any, *, page_no: int, num_of_rows: int) -> Norma
     if not isinstance(root, Mapping):
         raise McstParseError("response was not an object", failure_kind="parse")
     body = root.get("body", root)
+    if body in (None, ""):
+        body = {}
     if not isinstance(body, Mapping):
         raise McstParseError("response body was not an object", failure_kind="parse")
 
@@ -785,6 +785,8 @@ def _payload_code_and_message(payload: Mapping[str, Any]) -> tuple[str, str]:
         or payload.get("resultCode")
         or _nested(payload, "response", "header", "resultCode")
         or _nested(payload, "header", "resultCode")
+        or _nested(payload, "cmmMsgHeader", "returnReasonCode")
+        or _nested(payload, "OpenAPI_ServiceResponse", "cmmMsgHeader", "returnReasonCode")
         or ""
     ).strip()
     message = str(
@@ -793,6 +795,10 @@ def _payload_code_and_message(payload: Mapping[str, Any]) -> tuple[str, str]:
         or payload.get("resultMsg")
         or _nested(payload, "response", "header", "resultMsg")
         or _nested(payload, "header", "resultMsg")
+        or _nested(payload, "cmmMsgHeader", "returnAuthMsg")
+        or _nested(payload, "cmmMsgHeader", "errMsg")
+        or _nested(payload, "OpenAPI_ServiceResponse", "cmmMsgHeader", "returnAuthMsg")
+        or _nested(payload, "OpenAPI_ServiceResponse", "cmmMsgHeader", "errMsg")
         or ""
     ).strip()
     return code, message
@@ -870,4 +876,6 @@ class _KeyLogFilter(logging.Filter):
         return True
 
 
-logging.getLogger("httpx").addFilter(_KeyLogFilter())
+_key_log_filter = _KeyLogFilter()
+logging.getLogger("httpx").addFilter(_key_log_filter)
+logging.getLogger("httpcore").addFilter(_key_log_filter)
