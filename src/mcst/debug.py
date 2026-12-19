@@ -6,10 +6,10 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, is_dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel
 
@@ -22,9 +22,39 @@ SENSITIVE_KEYS = {
     "refresh_token",
     "servicekey",
     "service_key",
+    "authkey",
+    "auth_key",
 }
 DEFAULT_EXCLUDE_FIELDS = ("fetched_at", "request_id", "updated_at")
 REDACTED = "<REDACTED>"
+_KST = timezone(timedelta(hours=9))
+
+
+def _seoul_tz() -> tzinfo:
+    """`tzdata`가 없는 Windows 환경에서도 안전하게 KST(+09:00)를 반환합니다."""
+
+    try:
+        return ZoneInfo("Asia/Seoul")
+    except ZoneInfoNotFoundError:
+        return _KST
+
+
+def _safe_fixture_dir_name(function: str) -> str:
+    """fixture 하위 디렉터리로 쓸 `function` 이름이 경로 탈출을 일으키지 않는지 검증합니다."""
+
+    name = function.strip()
+    if (
+        not name
+        or name in {".", ".."}
+        or "/" in name
+        or "\\" in name
+        or "\x00" in name
+        or ":" in name
+        or Path(name).is_absolute()
+        or Path(name).name != name
+    ):
+        raise ValueError(f"안전하지 않은 fixture function 이름입니다: {function!r}")
+    return name
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,7 +163,7 @@ def fixture_from_debug_run(
         "processed": jsonable(debug_run.processed),
         "assertion": dict(assertion or default_assertion()),
         "meta": {
-            "created_at": datetime.now(ZoneInfo("Asia/Seoul")).isoformat(),
+            "created_at": datetime.now(_seoul_tz()).isoformat(),
             "library_version": library_version,
             "source": "debug_ui",
         },
@@ -159,9 +189,15 @@ def save_fixture(
         assertion=assertion,
         library_version=library_version,
     )
-    fixture_dir = Path(base_dir) / debug_run.function
+    base_resolved = Path(base_dir).resolve()
+    func_dir = _safe_fixture_dir_name(debug_run.function)
+    fixture_dir = (base_resolved / func_dir).resolve()
+    if not fixture_dir.is_relative_to(base_resolved) or fixture_dir == base_resolved:
+        raise ValueError(f"fixture 디렉터리가 base_dir 밖을 가리킵니다: {debug_run.function!r}")
+    fixture_path = (fixture_dir / f"{fixture['name']}.json").resolve()
+    if not fixture_path.is_relative_to(fixture_dir):
+        raise ValueError(f"fixture 경로가 대상 디렉터리 밖을 가리킵니다: {fixture['name']!r}")
     fixture_dir.mkdir(parents=True, exist_ok=True)
-    fixture_path = fixture_dir / f"{fixture['name']}.json"
     if fixture_path.exists() and not overwrite:
         raise FileExistsError(f"Fixture already exists: {fixture_path}")
     fixture_path.write_text(json.dumps(fixture, ensure_ascii=False, indent=2), encoding="utf-8")

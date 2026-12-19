@@ -25,6 +25,7 @@ from .exceptions import McstAuthError, McstError, McstRequestError
 from .models import Page, RawRecord
 
 DEFAULT_ENV_NAMES = ("DATA_GO_KR_SERVICE_KEY",)
+_DEFAULT_MAX_PAGES = 1000
 
 
 class DataGoFileApiClient:
@@ -48,6 +49,7 @@ class DataGoFileApiClient:
         # session과 함께 주면 ValueError.
         # 응답 열 이름이 바뀌면 기본은 McstSchemaDriftError로 실패한다. "warn"은 경고 로그만 남긴다.
         self.schema_drift: SchemaDriftMode = validate_schema_drift_mode(schema_drift)
+        self._reported_drift: set[str] = set()
         self.service_key = _clean_service_key(service_key) or _first_env(DEFAULT_ENV_NAMES)
         self.service_keys = _clean_service_keys(service_keys)
         self.rate_limiter = rate_limiter if rate_limiter is not None else AsyncTokenBucket(max_rps)
@@ -107,6 +109,7 @@ class DataGoFileApiClient:
         page_no: int = 1,
         per_page: int = 10,
         params: Mapping[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> Page[RawRecord]:
         """파일데이터의 data.go.kr 자동변환 API를 비동기로 호출합니다."""
 
@@ -123,6 +126,7 @@ class DataGoFileApiClient:
                 per_page=per_page,
                 params=params,
                 service_key=service_key,
+                timeout=timeout,
             )
             endpoint = f"{entry.public_data_pk}/{entry.public_data_detail_pk}"
             check_rows(
@@ -130,6 +134,7 @@ class DataGoFileApiClient:
                 payload.items,
                 endpoint=endpoint,
                 mode=getattr(self, "schema_drift", "raise"),
+                reported=getattr(self, "_reported_drift", None),
             )
             return Page(
                 items=payload.items,
@@ -153,6 +158,7 @@ class DataGoFileApiClient:
         page_no: int = 1,
         per_page: int = 10,
         params: Mapping[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> DebugRun:
         """UI fixture 생성에 사용할 ODCloud 비동기 디버그 실행 결과를 반환합니다."""
 
@@ -179,12 +185,14 @@ class DataGoFileApiClient:
                 per_page=per_page,
                 params=params,
                 service_key=service_key,
+                timeout=timeout,
             )
             check_rows(
                 entry.slug,
                 payload.items,
                 endpoint=f"{entry.public_data_pk}/{entry.public_data_detail_pk}",
                 mode=getattr(self, "schema_drift", "raise"),
+                reported=getattr(self, "_reported_drift", None),
             )
             page: Page[RawRecord] = Page(
                 items=payload.items,
@@ -231,15 +239,21 @@ class DataGoFileApiClient:
         *,
         page_no: int = 1,
         per_page: int = 100,
-        max_pages: int | None = None,
+        max_pages: int | None = _DEFAULT_MAX_PAGES,
         max_items: int | None = None,
         params: Mapping[str, Any] | None = None,
     ) -> AsyncIterator[RawRecord]:
         """여러 페이지의 레코드를 비동기로 순회합니다."""
 
+        if (max_items is not None and max_items <= 0) or (
+            max_pages is not None and max_pages <= 0
+        ):
+            return
         yielded = 0
+        offset = (page_no - 1) * per_page
         current_page = page_no
         seen_pages = 0
+        last_raw_fingerprint: str | None = None
         while True:
             page = await self.request(
                 dataset,
@@ -249,6 +263,10 @@ class DataGoFileApiClient:
             )
             if not page.items:
                 return
+            raw_fingerprint = repr(page.raw)
+            if raw_fingerprint == last_raw_fingerprint:
+                return
+            last_raw_fingerprint = raw_fingerprint
             for item in page.items:
                 yield item
                 yielded += 1
@@ -257,7 +275,7 @@ class DataGoFileApiClient:
             seen_pages += 1
             if max_pages is not None and seen_pages >= max_pages:
                 return
-            if page.total_count is not None and yielded >= page.total_count:
+            if page.total_count is not None and offset + yielded >= page.total_count:
                 return
             current_page += 1
 

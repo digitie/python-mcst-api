@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -15,13 +16,10 @@ def strip_or_none(value: Any) -> str | None:
 
 
 def to_int_or_none(value: Any) -> int | None:
-    text = strip_or_none(value)
-    if text is None:
+    parsed = to_float_or_none(value)
+    if parsed is None:
         return None
-    try:
-        return int(float(text.replace(",", "")))
-    except ValueError:
-        return None
+    return int(parsed)
 
 
 def to_float_or_none(value: Any) -> float | None:
@@ -29,22 +27,35 @@ def to_float_or_none(value: Any) -> float | None:
     if text is None:
         return None
     try:
-        return float(text.replace(",", ""))
+        parsed = float(text.replace(",", ""))
     except ValueError:
         return None
+    return parsed if math.isfinite(parsed) else None
 
 
 def without_none(params: Mapping[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in params.items() if value is not None}
 
 
+def _has_value(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    return True
+
+
 def first_value(row: Mapping[str, Any], *names: str) -> Any:
-    folded = {str(key).casefold(): value for key, value in row.items()}
+    folded: dict[str, Any] = {}
+    for key, value in row.items():
+        folded_key = str(key).casefold()
+        if folded_key not in folded or not _has_value(folded[folded_key]):
+            folded[folded_key] = value
     for name in names:
-        if name in row:
+        if name in row and _has_value(row[name]):
             return row[name]
         value = folded.get(name.casefold())
-        if value is not None:
+        if _has_value(value):
             return value
     return None
 
@@ -54,6 +65,7 @@ _COORD_TOKEN_RE = re.compile(
     re.IGNORECASE,
 )
 _KOREAN_AXIS_SPACING_RE = re.compile(r"(위도|경도)\s*[:：]\s*")
+_CARDINAL_AXIS_SPACING_RE = re.compile(r"(?<![A-Za-z])([NSEW])\s+(?=[+-]?\d)", re.IGNORECASE)
 _KOREAN_AXIS = {"위도": "N", "경도": "E"}
 
 
@@ -90,6 +102,7 @@ def parse_coordinates(text: Any) -> tuple[float, float] | None:
     if raw is None:
         return None
     normalized = _KOREAN_AXIS_SPACING_RE.sub(r"\1:", raw)
+    normalized = _CARDINAL_AXIS_SPACING_RE.sub(r"\1", normalized)
     tokens = [token for token in re.split(r"[,\s]+", normalized) if token]
     if len(tokens) != 2:
         return None

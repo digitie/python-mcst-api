@@ -206,6 +206,14 @@ class CultureOpenApiClient:
                 service_key=service_key,
                 timeout=timeout,
             )
+            check_rows(
+                entry.slug,
+                payload.items,
+                endpoint=entry.endpoint_url,
+                mode=getattr(self, "schema_drift", "raise"),
+                surface="kcisa",
+                reported=getattr(self, "_reported_drift", None),
+            )
             page: Page[CultureRecord] = Page(
                 items=tuple(CultureRecord.from_row(row) for row in payload.items),
                 page_no=payload.page_no,
@@ -258,7 +266,12 @@ class CultureOpenApiClient:
     ) -> AsyncIterator[CultureRecord]:
         """여러 페이지의 레코드를 비동기로 순회합니다."""
 
+        if (max_items is not None and max_items <= 0) or (
+            max_pages is not None and max_pages <= 0
+        ):
+            return
         yielded = 0
+        offset = (page_no - 1) * num_of_rows
         current_page = page_no
         seen_pages = 0
         last_raw_fingerprint: str | None = None
@@ -287,7 +300,7 @@ class CultureOpenApiClient:
             seen_pages += 1
             if max_pages is not None and seen_pages >= max_pages:
                 return
-            if page.total_count is not None and yielded >= page.total_count:
+            if page.total_count is not None and offset + yielded >= page.total_count:
                 return
             current_page += 1
 

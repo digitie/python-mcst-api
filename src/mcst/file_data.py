@@ -436,6 +436,9 @@ def _parse_csv_rows(
 def _validate_rustfs_credentials(creds: dict[str, Any]) -> None:
     if not creds["aws_access_key_id"] or not creds["aws_secret_access_key"]:
         raise ValueError("RustFS access key와 secret key를 지정해야 합니다")
+    bucket = str(creds.get("bucket") or "").strip()
+    if not bucket or bucket in {".", ".."} or "/" in bucket or "\\" in bucket:
+        raise ValueError("RustFS bucket 이름이 올바르지 않습니다")
     endpoint = urlsplit(str(creds["endpoint_url"]))
     if any(part in {".", ".."} for part in unquote(endpoint.path).split("/")):
         raise ValueError("RustFS endpoint에 독립된 . 또는 .. 경로 조각을 사용할 수 없습니다")
@@ -467,6 +470,7 @@ def _fallback_file_url(entry: CatalogEntry) -> str:
 
 
 _ZIP_MAGIC = b"PK\x03\x04"
+_MAX_CSV_EXTRACTED_BYTES = 256 * 1024 * 1024
 
 
 def _extract_csv_bytes(data: bytes, slug: str) -> bytes:
@@ -499,6 +503,12 @@ def _extract_csv_bytes(data: bytes, slug: str) -> bytes:
                 raise McstParseError(
                     f"{slug}: ZIP 본 CSV 후보가 여러 개입니다.",
                     result_code="AMBIGUOUS_CSV",
+                    failure_kind="parse",
+                )
+            if shallowest[0].file_size > _MAX_CSV_EXTRACTED_BYTES:
+                raise McstParseError(
+                    f"{slug}: ZIP 본 CSV 크기가 허용 상한을 초과했습니다.",
+                    result_code="ZIP_MEMBER_TOO_LARGE",
                     failure_kind="parse",
                 )
             return archive.read(shallowest[0])
