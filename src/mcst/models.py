@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Generic, TypeVar
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from ._convert import first_value, parse_coordinates, to_float_or_none
 
-T = TypeVar("T")
 RawRecord = dict[str, Any]
 
 
-class Page(BaseModel, Generic[T]):
+class Page[T](BaseModel):
     """정규화된 페이지 응답입니다."""
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
